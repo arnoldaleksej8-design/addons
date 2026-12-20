@@ -1,10 +1,10 @@
 /* Ночная сцена из блоков. Всё построено кодом: модели собираются из кубиков, грани между ними выбрасываются, углы затеняются. */
 (() => {
 const V = THREE, gl = document.getElementById('gl'), calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
-let R; try { R = new V.WebGLRenderer({ canvas: gl, antialias: true, powerPreference: 'high-performance' }); } catch (e) { return; }
 const phone = Math.min(innerWidth, innerHeight) < 600;
+let R; try { R = new V.WebGLRenderer({ canvas: gl, antialias: !phone || devicePixelRatio < 2.5, powerPreference: 'high-performance' }); } catch (e) { return; }
 R.outputEncoding = V.sRGBEncoding; R.toneMapping = V.ACESFilmicToneMapping; R.toneMappingExposure = 1.25;
-R.shadowMap.enabled = true; R.shadowMap.type = V.PCFSoftShadowMap;
+R.shadowMap.enabled = true; R.shadowMap.type = phone ? V.PCFShadowMap : V.PCFSoftShadowMap;
 const S = new V.Scene(), FOG = new V.Color('#1b4a55').convertSRGBToLinear(); S.fog = new V.FogExp2(FOG, .0135);
 const cam = new V.PerspectiveCamera(36, 1, .5, 600), mir = new V.PerspectiveCamera(36, 1, .5, 600);
 const rnd = s => () => (s = s * 16807 % 2147483647) / 2147483647;
@@ -84,7 +84,7 @@ const warm = new V.PointLight(C('#ff9238'), 5.2, 30, 1.5); warm.position.set(-15
 
 /* ---- небо: звёзды, луна, северное сияние ---- */
 const U = { t: { value: 0 }, fog: { value: FOG } };
-S.add(new V.Mesh(new V.SphereGeometry(400, 32, 24), new V.ShaderMaterial({ side: V.BackSide, depthWrite: false, uniforms: U, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `
+const sky = new V.Mesh(new V.SphereGeometry(400, 32, 24), new V.ShaderMaterial({ side: V.BackSide, depthWrite: false, uniforms: U, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=(projectionMatrix*vec4(mat3(viewMatrix)*position,1.)).xyww;}', fragmentShader: `
 varying vec3 d;uniform float t;uniform vec3 fog;
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
@@ -98,7 +98,7 @@ void main(){vec3 q=normalize(d);float y=q.y,a=atan(q.x,-q.z);
  gl_FragColor=vec4(c,1.);
  #include <tonemapping_fragment>
  #include <encodings_fragment>
-}` })));
+}` })); sky.renderOrder = 5; sky.frustumCulled = false; S.add(sky);
 
 /* ---- лёд с отражением ---- */
 const rt = new V.WebGLRenderTarget(4, 4, { type: V.HalfFloatType }), I = { ...U, r: { value: rt.texture }, res: { value: new V.Vector2() } };
@@ -113,7 +113,7 @@ void main(){vec2 p=w.xz;vec2 b=floor(p*2.)/2.;float q=n(p*.9)+.5*n(p*2.7);vec2 u
  gl_FragColor=vec4(c,1.);
  #include <tonemapping_fragment>
  #include <encodings_fragment>
-}` })); ice.rotation.x = -Math.PI / 2; ice.position.set(0, .04, 1); S.add(ice);
+}` })); ice.rotation.x = -Math.PI / 2; ice.position.set(0, .04, 1); ice.renderOrder = 4; S.add(ice);
 
 /* ---- снег ---- */
 { const n = phone ? 900 : 1800, p = new Float32Array(n * 3), r = rnd(2); for (let i = 0; i < n; i++) { p[i * 3] = (r() - .5) * 80; p[i * 3 + 1] = r() * 40; p[i * 3 + 2] = (r() - .5) * 80; } const g = new V.BufferGeometry(); g.setAttribute('position', new V.BufferAttribute(p, 3)); U.px = { value: 1 }; U.c = { value: new V.Vector3() };
@@ -124,13 +124,13 @@ const shot = (k, h, d, az, el) => ({ k, t: new V.Vector3(AT[k][0], (k === 'ice' 
 const Q = [{ t: new V.Vector3(0, 9, -10), d: 57, az: 0, el: .085 }, shot('fox', 2, 14.5, .95, .16), shot('home', 5.6, 31, .46, .1), shot('juke', 2.2, 16, .25, .2), shot('tree', 9, 35, -.22, .03), shot('gift', 1.8, 15, -.1, .26), shot('bear', 2.4, 14, -.3, .1), shot('chest', 1.7, 14.5, -.25, .3), shot('axe', 2.2, 15.5, .85, .22), shot('ice', 3.4, 22, .3, .12), { t: new V.Vector3(0, 12, -12), d: 50, az: -.16, el: .03 }];
 let W = 0, HH = 0, cur = 0, goal = 0, mx = 0, my = 0, smx = 0, smy = 0, ox = 0, oy = 0; const pos = new V.Vector3(), tgt = new V.Vector3(), pa = new V.Vector3(), pb = new V.Vector3(), shade = document.getElementById('shade'), bar = document.querySelector('.top'), secs = [...document.querySelectorAll('section')];
 const place = (q, o) => { const d = q.d * (W / HH < 1 ? (q.k ? 1.32 : 1.25) : 1); return o.set(q.t.x + d * Math.sin(q.az) * Math.cos(q.el), q.t.y + d * Math.sin(q.el), q.t.z + d * Math.cos(q.az) * Math.cos(q.el)); };
-function size() { W = innerWidth; HH = innerHeight; const p = Math.min(devicePixelRatio || 1, phone ? 1.75 : 1.5); R.setPixelRatio(p); R.setSize(W, HH, false); cam.aspect = mir.aspect = W / HH; cam.fov = mir.fov = W / HH < 1 ? 46 : 36; const k = phone ? .5 : .6; rt.setSize(Math.round(W * p * k), Math.round(HH * p * k)); I.res.value.set(Math.round(W * p), Math.round(HH * p)); U.px.value = HH * p; scroll(); }
+function size() { W = innerWidth; HH = innerHeight; const p = Math.min(devicePixelRatio || 1, phone ? 1.6 : 1.5); R.setPixelRatio(p); R.setSize(W, HH, false); cam.aspect = mir.aspect = W / HH; cam.fov = mir.fov = W / HH < 1 ? 46 : 36; const k = phone ? .4 : .5; rt.setSize(Math.round(W * p * k), Math.round(HH * p * k)); I.res.value.set(Math.round(W * p), Math.round(HH * p)); U.px.value = HH * p; scroll(); }
 function scroll() { const y = scrollY; let i = 0; while (i < secs.length - 1 && secs[i + 1].offsetTop <= y + 1) i++; const a = secs[i].offsetTop, b = i < secs.length - 1 ? secs[i + 1].offsetTop : a + 1; goal = Math.min(secs.length - 1, i + Math.min(1, (y - a) / (b - a))); }
 addEventListener('scroll', scroll, { passive: true }); addEventListener('resize', size); addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { mx = e.clientX / innerWidth - .5; my = e.clientY / innerHeight - .5; } });
 const near = (i, w = .75) => Math.max(0, 1 - Math.abs(cur - i) / w), dyn = new V.Vector3();
 let frames = 0, slow = 0, last = 0;
 function frame(ms) {
-  const t = calm ? 4 : ms / 1000, dt = Math.min(.05, (ms - last) / 1000); last = ms; cur += (goal - cur) * (calm ? 1 : 1 - Math.exp(-dt * 4.2)); smx += (mx - smx) * .05; smy += (my - smy) * .05; U.t.value = t;
+  const t = calm ? 4 : ms / 1000, raw = (ms - last) / 1000, dt = Math.min(.05, raw); last = ms; cur += (goal - cur) * (calm ? 1 : 1 - Math.exp(-dt * 4.2)); smx += (mx - smx) * .05; smy += (my - smy) * .05; U.t.value = t;
   const i = Math.min(Q.length - 2, Math.floor(cur)), f = sm(0, 1, cur - i), a = Q[i], b = Q[i + 1]; place(a, pa); place(b, pb); pos.lerpVectors(pa, pb, f); const lift = Math.sin(f * Math.PI) * Math.min(6, pa.distanceTo(pb) * .16); pos.y += lift; tgt.lerpVectors(a.t, b.t, f);
   const d = pos.distanceTo(tgt); pos.x += (Math.sin(t * .17) * .03 + smx * .16) * d; pos.y += (Math.sin(t * .23) * .012 - smy * .06) * d; pos.y = Math.max(pos.y, 1.2, H(Math.round(pos.x), Math.round(pos.z)) + 1.4);
   const fo = Math.min(1, Math.max(0, cur)) * Math.min(1, Math.max(0, Q.length - 1 - cur)), tall = W / HH < 1 || W < 761; ox = tall ? 0 : -.42 * fo; oy = tall ? -.40 * fo + .3 * (1 - fo) : .34 * (1 - fo);
@@ -143,10 +143,11 @@ function frame(ms) {
   A.tree.star.rotation.y = t * .5; warm.intensity = 5.2 + Math.sin(t * 7) * .12 + Math.sin(t * 11.3) * .1; tw.intensity = 4 + Math.sin(t * 1.8) * .35; A.gift.b.forEach((q, j) => q.position.y = Math.max(0, Math.sin(t * 2.4 - j * .9)) * .32 * near(5)); A.bear.arm.rotation.z = -.25 - near(6) * (1.9 + Math.sin(t * 5) * .28);
   const o = sm(.1, .9, near(7, .9)); A.chest.lid.rotation.x = -1.75 * o; A.chest.gl.material.opacity = .75 * o; { const k = near(8), c = t * 1.1 % 1, w = c < .72 ? sm(0, .72, c) : 1 - sm(.72, .86, c); A.axe.ax.rotation.x = Math.PI - .0 + 2.42 - Math.PI - 2.42 + .95 * (-w * k) + .55; }
   const s = near(9); A.ice.m.emissiveIntensity = .5 + .18 * Math.sin(t * 1.6) + .35 * s; A.ice.bt.position.y = -.14 * Math.max(0, Math.sin(t * 2.2)) * s;
-  if (frames < 3) R.shadowMap.needsUpdate = true; R.shadowMap.autoUpdate = fo > .5 && frames % 6 === 0;
-  ice.visible = false; S.flakes.visible = false; R.setRenderTarget(rt); R.render(S, mir); R.setRenderTarget(null); ice.visible = true; S.flakes.visible = true; R.shadowMap.autoUpdate = false; R.render(S, cam);
+  if (frames < 3) R.shadowMap.needsUpdate = true; R.shadowMap.autoUpdate = !phone && fo > .5 && frames % 8 === 0;
+  if (frames < 3 || frames % 2 === 0) { ice.visible = false; S.flakes.visible = false; R.setRenderTarget(rt); R.render(S, mir); R.setRenderTarget(null); ice.visible = true; S.flakes.visible = true; } R.shadowMap.autoUpdate = false; R.render(S, cam);
   if (++frames === 2) gl.style.opacity = 1;
-  /* слабый телефон: убавляем чёткость, чтобы не дёргалось */ if (frames > 20 && frames < 400 && dt > .034 && ++slow === 45) { const p = R.getPixelRatio() * .7; R.setPixelRatio(p); R.setSize(W, HH, false); I.res.value.set(Math.floor(W * p), Math.floor(HH * p)); rt.setSize(W * p * .5 | 0, HH * p * .5 | 0); U.px.value = HH * p; }
+  /* слабое устройство: ступенями убавляем чёткость, пока не станет плавно. Паузы неактивного окна не считаем. */
+  if (frames > 30 && raw < .2) { slow = raw > .026 ? slow + 1 : Math.max(0, slow - .5); if (slow > 24 && R.getPixelRatio() > .62) { slow = 0; const p = R.getPixelRatio() * .8; R.setPixelRatio(p); R.setSize(W, HH, false); I.res.value.set(Math.floor(W * p), Math.floor(HH * p)); rt.setSize(W * p * .4 | 0, HH * p * .4 | 0); U.px.value = HH * p; } }
 }
 size(); window.__at = v => { cur = goal = v; frame(4000 + v * 700); }; window.__tri = () => R.info.render.triangles;
 if (window.__still) { __at(0); __at(0); __at(0); } else { const loop = ms => { requestAnimationFrame(loop); if (!document.hidden && !gl.lost) frame(ms); }; gl.addEventListener('webglcontextlost', () => { gl.lost = true; gl.style.opacity = 0; }); requestAnimationFrame(loop); }
